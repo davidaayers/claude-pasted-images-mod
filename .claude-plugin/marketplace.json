@@ -1,0 +1,13 @@
+{
+  "name": "claude-pasted-images-mod",
+  "owner": {
+    "name": "David Ayers"
+  },
+  "description": "Claude Code mod that draws the images you paste into the prompt inline in the terminal",
+  "plugins": [
+    {
+      "name": "pasted-images",
+      "source": "./"
+    }
+  ]
+}
