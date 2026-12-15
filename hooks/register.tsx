@@ -21,6 +21,25 @@ async function log($: any, line: string) {
   }
 }
 
+// The engine re-encodes a big paste as JPEG before a hook can read it, but it keeps the
+// original PNG in its temp folder as `<root>/<project>/<session>/images/<number>.png`.
+async function findOriginal($: any, number: number): Promise<string | null> {
+  try {
+    const cwd: string = await $.session.cwd()
+    const session: string = await $.session.id()
+    const project = cwd.replace(/[^A-Za-z0-9]/g, '-')
+    const roots: Array<{ name: string }> = await $.fs.list('/private/tmp')
+    for (const root of roots) {
+      if (!root.name.startsWith('claude-')) continue
+      const path = `/private/tmp/${root.name}/${project}/${session}/images/${number}.png`
+      if (await $.fs.exists(path)) return path
+    }
+  } catch {
+    // Not found; the caller says so.
+  }
+  return null
+}
+
 export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     const entry: TEntry = { pictures: [], notes: [] }
@@ -46,7 +65,16 @@ export const register: Register = on => {
           continue
         }
         if (media.mediaType !== 'image/png') {
-          entry.notes.push(`${label}: ${media.mediaType}, and only PNG can be drawn`)
+          const number = Number(e.text.match(/\[Image #(\d+)\]/g)?.[index]?.replace(/\D/g, ''))
+          const original = Number.isFinite(number) && number > 0 ? await findOriginal($, number) : null
+          const head = original ? await $.fs.read(original, { as: 'bytes', offset: 0, length: 32 }) : null
+          const size = head ? pngSize(head.base64) : null
+          await log($, `jpeg fallback number=${number} original=${original} size=${JSON.stringify(size)}`)
+          if (original && size) {
+            entry.pictures.push({ base64: '', size, file: original })
+          } else {
+            entry.notes.push(`${label}: ${media.mediaType}, and its original PNG was not found`)
+          }
           continue
         }
         // One call answers at most 4 MiB; a bigger image would come in slices, and it
@@ -65,15 +93,6 @@ export const register: Register = on => {
         budget -= media.size
         await log($, `read ok ${media.mediaType} size=${media.size}`)
         const picture: TPicture = { base64: media.base64, size }
-        // The terminal reads a file itself, so a big image never has to ride in the
-        // render tree (whose Images are capped together). Fall back to the bytes.
-        const file = `/tmp/claude-pasted-images-${Date.now()}-${index}.png`
-        try {
-          await $.fs.write(file, { base64: media.base64 })
-          picture.file = file
-        } catch (error) {
-          await log($, `fs.write failed: ${String(error).slice(0, 120)}`)
-        }
         entry.pictures.push(picture)
       } catch (error) {
         // Never let a failed read get in the way of sending the prompt.
