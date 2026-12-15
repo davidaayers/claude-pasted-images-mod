@@ -14,7 +14,11 @@ A prompt row's props carry only its text, so the mod works in two steps:
 
 1. A `prompt.submit` hook reads each pasted image while the submission is in flight
    (`$.prompt.media` only answers then) and keeps it in memory, keyed by the prompt text.
-2. A `ui.render` hook on `UserMessage` looks the row's text up and draws an `<Image>` under it.
+   Small PNGs are kept as bytes. For a large paste the engine hands the hook a JPEG, which
+   can't be drawn, so the hook finds the original PNG the engine saved and keeps its path.
+   Anything it can't draw gets a dim note saying why.
+2. A `ui.render` hook on `UserMessage` looks the row's text up and draws an `<Image>` under
+   it, from the bytes or from the file.
 
 ## Install
 
