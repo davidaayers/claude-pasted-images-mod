@@ -11,17 +11,17 @@ import type { TEntry, TPicture } from './pictures.js'
 
 const lines: string[] = []
 
-export const register: Register = on => {
-  // TEMP debug: keep a log in /tmp/pasted-images.log of what the hooks saw.
-  const log = async ($: any, line: string) => {
-    lines.push(`${new Date().toISOString()} ${line}`)
-    try {
-      await $.fs.write('/tmp/pasted-images.log', lines.join('\n'))
-    } catch {
-      // ignore
-    }
+// TEMP debug: keep a log in /tmp/pasted-images.log of what the hooks saw.
+async function log($: any, line: string) {
+  lines.push(`${new Date().toISOString()} ${line}`)
+  try {
+    await $.fs.write('/tmp/pasted-images.log', lines.join('\n'))
+  } catch {
+    // ignore
   }
+}
 
+export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     const entry: TEntry = { pictures: [], notes: [] }
     let budget = MAX_TREE_BYTES
