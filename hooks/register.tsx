@@ -9,18 +9,6 @@ import type { TEntry, TPicture } from './pictures.js'
 // (`$.prompt.media` only answers then) and keeps it, keyed by the prompt text. A
 // `ui.render` hook on `UserMessage` then looks the row's text up and draws the pictures.
 
-const lines: string[] = []
-
-// TEMP debug: keep a log in /tmp/pasted-images.log of what the hooks saw.
-async function log($: any, line: string) {
-  lines.push(`${new Date().toISOString()} ${line}`)
-  try {
-    await $.fs.write('/tmp/pasted-images.log', lines.join('\n'))
-  } catch {
-    // ignore
-  }
-}
-
 // The engine re-encodes a big paste as JPEG before a hook can read it, but it keeps the
 // original PNG in its temp folder as `<root>/<project>/<session>/images/<number>.png`.
 async function findOriginal($: any, number: number): Promise<string | null> {
@@ -45,7 +33,6 @@ export const register: Register = on => {
     const entry: TEntry = { pictures: [], notes: [] }
     let budget = MAX_TREE_BYTES
     const items = e.attachments ?? []
-    await log($, `submit text=${JSON.stringify(e.text)} attachments=${JSON.stringify(items)}`)
 
     for (const [index, item] of items.entries()) {
       const label = `image ${index + 1}`
@@ -69,7 +56,6 @@ export const register: Register = on => {
           const original = Number.isFinite(number) && number > 0 ? await findOriginal($, number) : null
           const head = original ? await $.fs.read(original, { as: 'bytes', offset: 0, length: 32 }) : null
           const size = head ? pngSize(head.base64) : null
-          await log($, `jpeg fallback number=${number} original=${original} size=${JSON.stringify(size)}`)
           if (original && size) {
             entry.pictures.push({ base64: '', size, file: original })
           } else {
@@ -91,7 +77,6 @@ export const register: Register = on => {
         }
 
         budget -= media.size
-        await log($, `read ok ${media.mediaType} size=${media.size}`)
         const picture: TPicture = { base64: media.base64, size }
         entry.pictures.push(picture)
       } catch (error) {
@@ -100,7 +85,6 @@ export const register: Register = on => {
       }
     }
 
-    await log($, `entry pictures=${entry.pictures.length} notes=${JSON.stringify(entry.notes)}`)
     if (items.length > 0) remember(e.text, entry)
     return next(e)
   })
@@ -109,7 +93,6 @@ export const register: Register = on => {
     if (e.surface !== 'terminal' || e.props.origin.kind !== 'composer') return next(e)
 
     const entry = recall(e.props.text)
-    if (/\[Image #\d+\]/.test(e.props.text)) await log($, `render text=${JSON.stringify(e.props.text)} hit=${Boolean(entry)}`)
     if (!entry) return next(e)
 
     const line = await next(e)

@@ -43,9 +43,14 @@ message row.
 
 ## Limits
 
-- **PNG only.** Pasted JPEGs keep the plain `[Image #N]` text.
-- **2 MiB per row.** Claude Code caps the image bytes in one drawn tree; images that don't fit
-  stay as text.
+- **PNG only.** A pasted JPEG (macOS copies some images that way) keeps the plain
+  `[Image #N]` text, with a dim note saying why.
+- **Big PNGs use the original file.** Claude Code re-encodes a large paste as JPEG before a
+  mod can read it, so the mod draws the original PNG that Claude Code keeps in its temp
+  folder (`<tmp>/claude-<uid>/<project>/<session>/images/N.png`). That layout isn't a
+  documented API, so it could change; if the file isn't found, the row says so.
+- **2 MiB per row.** Claude Code caps the image bytes in one drawn tree. Images that arrive as
+  bytes and don't fit stay as text; originals are drawn from the file and aren't counted.
 - **In memory.** Pictures are kept for the running session (the last 50 prompts with images).
   After `--resume`, older prompts show the plain placeholder.
 - **Matching by text.** The row is matched to its images by the prompt text. `[Image #N]`
