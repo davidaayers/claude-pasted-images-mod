@@ -9,11 +9,24 @@ import type { TEntry, TPicture } from './pictures.js'
 // (`$.prompt.media` only answers then) and keeps it, keyed by the prompt text. A
 // `ui.render` hook on `UserMessage` then looks the row's text up and draws the pictures.
 
+const lines: string[] = []
+
 export const register: Register = on => {
+  // TEMP debug: keep a log in /tmp/pasted-images.log of what the hooks saw.
+  const log = async ($: any, line: string) => {
+    lines.push(`${new Date().toISOString()} ${line}`)
+    try {
+      await $.fs.write('/tmp/pasted-images.log', lines.join('\n'))
+    } catch {
+      // ignore
+    }
+  }
+
   on('prompt.submit', async ($, e, next) => {
     const entry: TEntry = { pictures: [], notes: [] }
     let budget = MAX_TREE_BYTES
     const items = e.attachments ?? []
+    await log($, `submit text=${JSON.stringify(e.text)} attachments=${JSON.stringify(items)}`)
 
     for (const [index, item] of items.entries()) {
       const label = `image ${index + 1}`
@@ -50,6 +63,7 @@ export const register: Register = on => {
         }
 
         budget -= media.size
+        await log($, `read ok ${media.mediaType} size=${media.size}`)
         const picture: TPicture = { base64: media.base64, size }
         // The terminal reads a file itself, so a big image never has to ride in the
         // render tree (whose Images are capped together). Fall back to the bytes.
@@ -57,8 +71,8 @@ export const register: Register = on => {
         try {
           await $.fs.write(file, { base64: media.base64 })
           picture.file = file
-        } catch {
-          // Keep the inline bytes.
+        } catch (error) {
+          await log($, `fs.write failed: ${String(error).slice(0, 120)}`)
         }
         entry.pictures.push(picture)
       } catch (error) {
@@ -67,6 +81,7 @@ export const register: Register = on => {
       }
     }
 
+    await log($, `entry pictures=${entry.pictures.length} notes=${JSON.stringify(entry.notes)}`)
     if (items.length > 0) remember(e.text, entry)
     return next(e)
   })
@@ -75,6 +90,7 @@ export const register: Register = on => {
     if (e.surface !== 'terminal' || e.props.origin.kind !== 'composer') return next(e)
 
     const entry = recall(e.props.text)
+    if (/\[Image #\d+\]/.test(e.props.text)) await log($, `render text=${JSON.stringify(e.props.text)} hit=${Boolean(entry)}`)
     if (!entry) return next(e)
 
     const line = await next(e)
