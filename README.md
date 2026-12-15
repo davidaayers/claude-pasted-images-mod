@@ -6,6 +6,8 @@ message in the transcript, instead of leaving just `[Image #1]`.
 It is the other half of [claude-inline-images](https://github.com/kbrianps/claude-inline-images),
 which draws images Claude reads. This one draws images **you** send.
 
+![A pasted image drawn under the message row in the terminal](assets/demo.png)
+
 ## How it works
 
 A prompt row's props carry only its text, so the mod works in two steps:
