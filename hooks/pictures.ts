@@ -3,7 +3,10 @@
 // The PNG size and base64 helpers are adapted from kbrianps/claude-inline-images (MIT).
 
 export type TSize = { width: number; height: number }
-export type TPicture = { base64: string; size: TSize }
+export type TPicture = { base64: string; size: TSize; file?: string }
+// What one submitted prompt left behind: the pictures to draw, and a line for each pasted
+// item that was skipped, so the row can say why nothing was drawn.
+export type TEntry = { pictures: TPicture[]; notes: string[] }
 
 export const MAX_COLUMNS = 40
 export const MAX_ROWS = 15
@@ -15,7 +18,7 @@ const CELL_RATIO = 2
 const CACHE_LIMIT = 50
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
-const pictures = new Map<string, TPicture[]>()
+const entries = new Map<string, TEntry>()
 
 const decodeBase64 = (text: string) => {
   const bytes: number[] = []
@@ -58,16 +61,16 @@ export const boxFor = ({ width, height }: TSize, maxColumns: number, maxRows: nu
 }
 
 // A row's text and the prompt's text can differ in trailing whitespace.
-const keyFor = (text: string) => text.trim()
+export const keyFor = (text: string) => text.trim()
 
-export const remember = (text: string, found: TPicture[]) => {
+export const remember = (text: string, entry: TEntry) => {
   const key = keyFor(text)
-  pictures.delete(key)
-  pictures.set(key, found)
-  if (pictures.size > CACHE_LIMIT) {
-    const oldest = pictures.keys().next().value
-    if (oldest !== undefined) pictures.delete(oldest)
+  entries.delete(key)
+  entries.set(key, entry)
+  if (entries.size > CACHE_LIMIT) {
+    const oldest = entries.keys().next().value
+    if (oldest !== undefined) entries.delete(oldest)
   }
 }
 
-export const recall = (text: string) => pictures.get(keyFor(text))
+export const recall = (text: string) => entries.get(keyFor(text))

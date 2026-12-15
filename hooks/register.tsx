@@ -1,6 +1,6 @@
 import type { Register } from 'claude-code'
 import { MARGIN, MAX_COLUMNS, MAX_ROWS, MAX_TREE_BYTES, boxFor, pngSize, recall, remember } from './pictures.js'
-import type { TPicture } from './pictures.js'
+import type { TEntry, TPicture } from './pictures.js'
 
 // Draws the images you paste into the prompt (ctrl+v) under your message.
 //
@@ -11,54 +11,87 @@ import type { TPicture } from './pictures.js'
 
 export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
-    const found: TPicture[] = []
+    const entry: TEntry = { pictures: [], notes: [] }
     let budget = MAX_TREE_BYTES
+    const items = e.attachments ?? []
 
-    for (const item of e.attachments ?? []) {
-      if (item.type !== 'image' || !item.id) continue
+    for (const [index, item] of items.entries()) {
+      const label = `image ${index + 1}`
+      if (item.type !== 'image') {
+        entry.notes.push(`${label}: a ${item.type}, not an image`)
+        continue
+      }
+      if (!item.id) {
+        entry.notes.push(`${label}: no handle to read it by`)
+        continue
+      }
 
       try {
         const media = await $.prompt.media({ id: item.id })
-        if (media.type !== 'image' || media.mediaType !== 'image/png') continue
+        if (media.type !== 'image') {
+          entry.notes.push(`${label}: could not be read (${media.unreadable ?? media.deny ?? 'no reason given'})`)
+          continue
+        }
+        if (media.mediaType !== 'image/png') {
+          entry.notes.push(`${label}: ${media.mediaType}, and only PNG can be drawn`)
+          continue
+        }
         // One call answers at most 4 MiB; a bigger image would come in slices, and it
         // would not fit the drawing budget anyway.
-        if (media.next !== undefined || media.size > budget) continue
+        if (media.next !== undefined || media.size > budget) {
+          entry.notes.push(`${label}: ${Math.round(media.size / 1024)} KB, over the drawing budget`)
+          continue
+        }
 
         const size = pngSize(media.base64)
-        if (!size) continue
+        if (!size) {
+          entry.notes.push(`${label}: not a readable PNG`)
+          continue
+        }
 
         budget -= media.size
-        found.push({ base64: media.base64, size })
-      } catch {
+        const picture: TPicture = { base64: media.base64, size }
+        // The terminal reads a file itself, so a big image never has to ride in the
+        // render tree (whose Images are capped together). Fall back to the bytes.
+        const file = `/tmp/claude-pasted-images-${Date.now()}-${index}.png`
+        try {
+          await $.fs.write(file, { base64: media.base64 })
+          picture.file = file
+        } catch {
+          // Keep the inline bytes.
+        }
+        entry.pictures.push(picture)
+      } catch (error) {
         // Never let a failed read get in the way of sending the prompt.
+        entry.notes.push(`${label}: read failed (${String(error).slice(0, 80)})`)
       }
     }
 
-    if (found.length > 0) remember(e.text, found)
+    if (items.length > 0) remember(e.text, entry)
     return next(e)
   })
 
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.origin.kind !== 'composer') return next(e)
 
-    const found = recall(e.props.text)
-    if (!found) return next(e)
+    const entry = recall(e.props.text)
+    if (!entry) return next(e)
 
     const line = await next(e)
     const viewportColumns = e.viewport?.columns ?? MAX_COLUMNS + MARGIN
     const maxColumns = Math.max(10, Math.min(MAX_COLUMNS, viewportColumns - MARGIN))
-    const { Box, Image } = $.ui.resolve(e)
+    const { Box, Image, Text } = $.ui.resolve(e)
 
     return (
       <Box flexDirection="column">
         {line}
-        {found.map((picture, index) => {
+        {entry.pictures.map((picture, index) => {
           const box = boxFor(picture.size, maxColumns, MAX_ROWS)
 
           return (
             <Box key={String(index)} marginLeft={2} marginTop={1}>
               <Image
-                source={{ png: picture.base64 }}
+                source={picture.file ? { file: picture.file, format: 'png' } : { png: picture.base64 }}
                 columns={box.columns}
                 rows={box.rows}
                 alt={`[pasted image ${index + 1}]`}
@@ -66,6 +99,11 @@ export const register: Register = on => {
             </Box>
           )
         })}
+        {entry.notes.map((note, index) => (
+          <Box key={`note-${index}`} marginLeft={2}>
+            <Text dimColor>{`pasted-images: ${note}`}</Text>
+          </Box>
+        ))}
       </Box>
     )
   })
